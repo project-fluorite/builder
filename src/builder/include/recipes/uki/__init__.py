@@ -170,6 +170,7 @@ def ukify(params: dict):
     )
 
     if r.returncode != 0:
+        print(f"Ukify stdout: \n{r.stdout}")
         raise Exception("Ukify failed")
 
 
