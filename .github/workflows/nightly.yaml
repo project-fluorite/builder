@@ -1,0 +1,38 @@
+name: Nightly Build
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Build root filesystem
+        working-directory: src
+        run: sudo env "PATH=$PATH" $(which python) -m builder build rootfs
+
+      - name: Build UKI
+        working-directory: src
+        run: sudo env "PATH=$PATH" $(which python) -m builder build uki
+
+      - name: Build bootable image
+        working-directory: src
+        run: sudo env "PATH=$PATH" $(which python) -m builder build livecd
+
+      - name: Upload nightly artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly
+          path: /tmp/fluorite.bin
+          overwrite: true
+          retention-days: 7
