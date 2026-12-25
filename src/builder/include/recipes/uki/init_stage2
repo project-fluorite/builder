@@ -1,0 +1,289 @@
+#!/bin/python3
+
+import subprocess
+import logging
+import os
+import glob
+import stat
+
+
+SQUASHFS_MAGICS = {b"hsqs", b"sqsh", b"qshs", b"shsq"}
+
+
+class Recovery:
+    def shell(self):
+
+        logging.info("Entering shell")
+
+        subprocess.run("/bin/sh")
+
+
+class ModLoader:
+    def __init__(self):
+
+        self.load_by_modalias()
+        self.load_storage_modules()
+
+        subprocess.run(["mdev", "-s"], check=False)
+
+    def load_storage_modules(self):
+
+        logging.info("Loading storage modules...")
+
+        modules = [
+            "loop", "squashfs", "overlay", "sd_mod", "nls_cp437", "nls_ascii",
+            "nls_utf8", "vfat", "fat", "ext4", "crc32c", "crc32c_intel",
+            "ahci", "ata_piix", "nvme", "usb_storage", "uas",
+            "ehci_pci", "xhci_pci", "virtio_blk", "virtio_scsi", "virtio_pci",
+        ]
+        for m in modules:
+            try:
+                subprocess.run(
+                    ["modprobe", "-b", m],
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    check=False,
+                )
+            except (subprocess.TimeoutExpired, OSError) as e:
+                logging.warning(f"Failed to load module {m}: {e}")
+
+    def load_by_modalias(self, batch_size=32, timeout=30):
+
+        logging.info("Loading modules by modalias...")
+
+        try:
+            with open("/sys/class/firmware/timeout", "w") as f:
+                f.write("0")
+        except OSError:
+            pass
+
+        aliases = set()
+        stack = ["/sys/devices"]
+
+        while stack:
+            path = stack.pop()
+            try:
+                with os.scandir(path) as it:
+                    for e in it:
+                        try:
+                            if e.name == "modalias":
+                                with open(e.path) as f:
+                                    a = f.read().strip()
+                                if a:
+                                    aliases.add(a)
+                            elif e.is_dir(follow_symlinks=False):
+                                stack.append(e.path)
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+
+        if not aliases:
+            logging.info("No modalias found")
+            return
+
+        logging.info("Loading %d modalias", len(aliases))
+        al = sorted(aliases)
+
+        for i in range(0, len(al), batch_size):
+            batch = al[i:i + batch_size]
+            try:
+                subprocess.run(
+                    ["modprobe", "-a", "-b", *batch],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                logging.warning("modprobe timeout")
+            except OSError as e:
+                logging.warning("modprobe failed: %s", e)
+
+
+class Loader:
+    def __init__(self):
+
+        self._rootfs_candidates = []
+        self._rootfs_blockdev = ""
+
+
+    def probe_rootfs(self, blockdev: str):
+
+        logging.info(f"Probing {blockdev}")
+
+        mountpoint = "/mnt/rootfsprobe"
+        osrel = os.path.join(mountpoint, "etc/os-release")
+        buildno = None
+
+        if not os.path.isdir(mountpoint):
+            os.mkdir(mountpoint)
+
+        subprocess.run(["mount", blockdev, mountpoint])
+
+        if os.path.exists(osrel):
+
+            with open(osrel) as f:
+                osrel_rawdata = f.readlines()
+
+            osrel_data = {}
+            for line in osrel_rawdata:
+                lspl = line.split("=")
+                if len(lspl) != 2:
+                    continue
+                osrel_data[lspl[0]] = str(lspl[1]).strip().strip("\"")
+
+            if osrel_data.get("ID", None) == "fluorite":
+                fbin = osrel_data.get("BUILD_ID", "*unknown*")
+                fcdn = osrel_data.get("VERSION_CODENAME", "*unknown*")
+                logging.info(
+                    f"Found Fluorite (codename {fcdn}, build {fbin})"
+                )
+                buildno = osrel_data.get("BUILD_ID", None)
+
+        subprocess.run(["umount", blockdev])
+
+        return buildno
+
+    def find_rootfs_candidates(self):
+
+        self._rootfs_candidates = []
+        seen = set()
+
+        for dev in os.listdir("/dev"):
+            try:
+                path = f"/dev/{dev}"
+                if not stat.S_ISBLK(os.stat(path).st_mode):
+                    continue
+                real = os.path.realpath(path)
+                if real in seen:
+                    continue
+                seen.add(real)
+                with open(path, "rb") as f:
+                    if f.read(4) in SQUASHFS_MAGICS:
+                        logging.info(f"Found rootfs candidate {path}")
+                        self._rootfs_candidates.append(path)
+            except OSError:
+                continue
+
+    def choose_rootfs(self):
+
+        self._rootfs_blockdev = ""
+
+        found = {}
+
+        for i in self._rootfs_candidates:
+            data = self.probe_rootfs(i)
+            if data:
+                found[data] = i
+
+        if not found:
+            raise RuntimeError("Root filesystem not found")
+
+        using = max(found)
+
+        self._rootfs_blockdev = found[using]
+
+    def mount_rootfs(self):
+
+        logging.info("Mounting root")
+
+        os.mkdir("/mnt/root")
+
+        subprocess.run(["mount", self._rootfs_blockdev, "/mnt/root"])
+
+        subprocess.run(["mount", "--bind", "/lib/modules", "/lib/modules"])
+        subprocess.run(
+            ["mount", "--move", "/lib/modules", "/mnt/root/lib/modules"]
+        )
+
+        tmpfs_mounts = [
+            ("mode=1777,nosuid,nodev", "/mnt/root/tmp"),
+            ("mode=0755,nosuid,nodev", "/mnt/root/run"),
+            ("mode=0755,nosuid,nodev", "/mnt/root/var/log"),
+            ("mode=1777,nosuid,nodev", "/mnt/root/var/tmp"),
+            ("mode=0700", "/mnt/root/root"),
+        ]
+        for opts, target in tmpfs_mounts:
+            subprocess.run(
+                ["mount", "-t", "tmpfs", "-o", opts, "tmpfs", target]
+            )
+
+        for fs in ("/dev", "/proc", "/sys"):
+            subprocess.run(["mount", "--move", fs, f"/mnt/root{fs}"])
+
+    def switch_root(self):
+
+        logging.info("Switching root")
+
+        os.chdir("/mnt/root")
+        os.execv("/bin/switch_root", ["switch_root", "/mnt/root", "/init"])
+
+    def attempt_startup(self):
+
+        for i in self.startup_seq:
+            try:
+                i(self)
+            except Exception as e:
+                logging.critical(
+                    f"Exception while attempting boot: {e}"
+                )
+                return
+
+
+    startup_seq = [
+        find_rootfs_candidates,
+        choose_rootfs,
+        mount_rootfs,
+        switch_root
+    ]
+
+
+class Main:
+    def __init__(self):
+
+        self.setup_logging()
+
+        ModLoader()
+
+        self.loader = Loader()
+
+        self.recovery = Recovery()
+
+        self.state = "normal"
+
+        self.mainloop()
+
+    def setup_logging(self):
+
+        try:
+            with open("/proc/cmdline") as f:
+                quiet = "quiet" in f.read()
+        except:
+            quiet = False
+
+        quiet = False
+
+        logging.basicConfig(
+            level=logging.WARNING if quiet else logging.INFO,
+            format="%(asctime)s: %(levelname)s: %(message)s"
+        )
+
+    def mainloop(self):
+
+        while True:
+
+            if self.state == "normal":
+                # It schould not return anything
+                # Otherwise it's failed
+                self.loader.attempt_startup()
+
+                self.state = "failed"
+
+            elif self.state == "failed":
+                self.recovery.shell()
+
+
+if __name__ == "__main__":
+    Main()
