@@ -18,8 +18,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install Python dependencies
+        run: pip install pefile
+
       - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y debootstrap systemd-ukify python3-pefile
+        run: sudo apt-get update && sudo apt-get install -y debootstrap systemd-ukify
 
       - name: Build root filesystem
         working-directory: src
