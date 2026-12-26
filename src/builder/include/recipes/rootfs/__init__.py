@@ -43,7 +43,7 @@ def debootstrap(params: dict):
         "debootstrap", "--variant=minbase", "--include=sysvinit-core",
         "--exclude=systemd,systemd-sysv,systemd-timesyncd,systemd-resolved,libpam-systemd",
         "--components=main",
-        "trixie", params["workdir"] + "/chroot",
+        params["deb_release"], params["workdir"] + "/chroot",
         params["deb_mirror"]
     ]
 
@@ -154,7 +154,7 @@ VERSION="{params["os_codename"]} ({params["buildno"]})"
 VERSION_CODENAME="{params["os_codename"].lower()}"
 BUILD_ID="{params["buildno"]}"
 HOME_URL="https://project-fluorite.github.io"
-LOGO=Fluorite
+LOGO=logo_text
 """
         )
 
@@ -185,6 +185,7 @@ params = {
     "deploy": False,
     "deploy_target": "",
     "deb_mirror": "https://mirror.neftm.ru/debian/",
+    "deb_release": "trixie",
     "fldesktop_branch": "raw",
     "os_codename": "Dawn",
     "buildno": datetime.now().strftime('%y%m%d%H%M')

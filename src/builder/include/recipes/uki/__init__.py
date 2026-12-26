@@ -154,7 +154,7 @@ def make_cpio(params: dict):
     )
 
 def ukify(params: dict):
-    splash = Path(__file__).parent / "logo.bmp"
+    splash = Path(__file__).parent / "logo_uki.bmp"
 
     r = subprocess.run(
         [
