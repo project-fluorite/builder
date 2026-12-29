@@ -143,6 +143,7 @@ usermod -aG sudo,audio,video,seat,render,input,dialout,cdrom,lp,lpadmin,plugdev,
 chown -R fluorite:fluorite /home
 dbus-uuidgen > /var/lib/dbus/machine-id
 ln -sfn /usr/share/icons/Oxygen_Black/cursors /usr/share/icons/default/cursors
+mkdir -p /lib/modules
 """
     )
     with open(params["workdir"] + "/chroot/etc/os-release", "w") as f:
