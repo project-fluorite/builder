@@ -184,7 +184,7 @@ params = {
     "workdir": "/tmp/rootfs",
     "deploy": False,
     "deploy_target": "",
-    "deb_mirror": "https://mirror.neftm.ru/debian/",
+    "deb_mirror": "http://deb.debian.org/debian",
     "deb_release": "trixie",
     "fldesktop_branch": "raw",
     "os_codename": "Dawn",
