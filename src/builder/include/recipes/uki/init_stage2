@@ -5,6 +5,7 @@ import logging
 import os
 import glob
 import stat
+import time
 
 
 SQUASHFS_MAGICS = {b"hsqs", b"sqsh", b"qshs", b"shsq"}
@@ -20,11 +21,34 @@ class Recovery:
 
 class ModLoader:
     def __init__(self):
-
         self.load_by_modalias()
         self.load_storage_modules()
-
+        self.wait_devices_stable()
         subprocess.run(["mdev", "-s"], check=False)
+
+    def _snapshot(self):
+        sysdev = set()
+        try:
+            for root, dirs, _ in os.walk("/sys/class"):
+                sysdev.update(os.path.join(root, d) for d in dirs)
+        except OSError:
+            pass
+        return sysdev
+
+    def wait_devices_stable(self, timeout=15, interval=0.5, rounds=4):
+        deadline = time.time() + timeout
+        last = self._snapshot()
+        stable = 0
+        while time.time() < deadline:
+            time.sleep(interval)
+            cur = self._snapshot()
+            if cur == last:
+                stable += 1
+                if stable >= rounds:
+                    return
+            else:
+                stable = 0
+                last = cur
 
     def load_storage_modules(self):
 
