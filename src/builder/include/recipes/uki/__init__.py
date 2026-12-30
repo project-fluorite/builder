@@ -191,7 +191,7 @@ params = {
     "workdir": "/tmp/uki",
     "kernel": "deb-latest",
     "busybox_bin": "http://www.busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox",
-    "linux_deb": "http://ftp.ru.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.18.9%2Bdeb13-amd64_6.18.9-1~bpo13%2B1_amd64.deb",
+    "linux_deb": "http://ftp.ru.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-7.4-amd64_7.4-1~exp1_amd64.deb",
     "python_binary": "https://github.com/astral-sh/python-build-standalone/releases/download/20260623/cpython-3.14.6+20260623-x86_64-unknown-linux-musl-noopt+static-full.tar.zst",
     "deploy": False,
     "deploy_target": ""
